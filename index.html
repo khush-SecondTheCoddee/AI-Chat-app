@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kashida AI - Your Luxury Chat Companion</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Use Inter font -->
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f7f3e8; /* Soft, cozy background */
+        }
+        /* Custom scrollbar for message area */
+        #messages-container::-webkit-scrollbar {
+            width: 8px;
+        }
+        #messages-container::-webkit-scrollbar-thumb {
+            background-color: #C89953; /* Gold accent for luxury */
+            border-radius: 10px;
+        }
+        .user-bubble {
+            background-color: #4C004C; /* Deep purple/jewel tone */
+            color: #f7f3e8;
+            border-bottom-right-radius: 0;
+        }
+        .ai-bubble {
+            background-color: #E8B960; /* Soft gold/amber */
+            color: #333;
+            border-bottom-left-radius: 0;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-4">
+
+    <!-- Main Chat Container -->
+    <div class="w-full max-w-lg bg-white shadow-2xl rounded-xl overflow-hidden flex flex-col h-[90vh] md:h-[80vh]">
+
+        <!-- Header -->
+        <header class="bg-[#4C004C] text-white p-4 shadow-lg flex flex-col rounded-t-xl">
+            <h1 class="text-2xl font-bold tracking-wider">Kashida AI</h1>
+            <p class="text-sm opacity-80 italic">The Luxury of Intimate Conversation.</p>
+            <!-- Status Bar / User Info -->
+            <div id="status-bar" class="mt-2 text-xs font-mono bg-white bg-opacity-10 p-1 rounded">
+                Connecting to the Haveli...
+            </div>
+        </header>
+
+        <!-- Messages Area -->
+        <div id="messages-container" class="flex-grow p-4 space-y-4 overflow-y-auto">
+            <!-- Initial Message -->
+            <div class="flex justify-start">
+                <div class="ai-bubble p-3 rounded-xl max-w-[80%] shadow-md">
+                    Welcome to Kashida AI, your serene companion. How may I assist you with tranquil ease today?
+                </div>
+            </div>
+            <!-- Messages will be injected here -->
+        </div>
+
+        <!-- Input Area -->
+        <div class="p-4 border-t border-gray-200 bg-gray-50 flex items-center">
+            <input type="text" id="chat-input" placeholder="Compose your thoughts..."
+                   class="flex-grow p-3 border border-gray-300 rounded-l-lg focus:outline-none focus:ring-2 focus:ring-[#E8B960]">
+            <button id="send-button" disabled
+                    class="bg-[#E8B960] text-[#4C004C] font-semibold py-3 px-6 rounded-r-lg hover:bg-[#C89953] transition duration-200 disabled:opacity-50 disabled:cursor-not-allowed shadow-md">
+                Send
+            </button>
+        </div>
+
+    </div>
+
+    <!-- Firebase SDK Imports and Initialization -->
+    <script type="module">
+        // Mandatory Firebase Imports (using v11.6.1)
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, collection, query, onSnapshot, addDoc, serverTimestamp, setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // --- GLOBAL VARIABLE HANDLING ---
+        // Initialize the app ID and Firebase Config from the global environment variables
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+        let app, db, auth, userId = null;
+        let isAuthReady = false;
+
+        const messagesContainer = document.getElementById('messages-container');
+        const inputField = document.getElementById('chat-input');
+        const sendButton = document.getElementById('send-button');
+        const statusBar = document.getElementById('status-bar');
+
+        // Function to safely create a message bubble in the UI
+        function createMessageBubble(text, isUser) {
+            const wrapper = document.createElement('div');
+            wrapper.className = `flex ${isUser ? 'justify-end' : 'justify-start'}`;
+
+            const bubble = document.createElement('div');
+            bubble.className = `p-3 rounded-xl max-w-[80%] shadow-md ${isUser ? 'user-bubble' : 'ai-bubble'}`;
+            bubble.innerText = text;
+
+            wrapper.appendChild(bubble);
+            messagesContainer.appendChild(wrapper);
+            messagesContainer.scrollTop = messagesContainer.scrollHeight;
+        }
+
+        // Function to update status
+        function updateStatus(message, color = 'text-white') {
+            statusBar.innerHTML = `<span class="${color}">${message}</span>`;
+        }
+
+        // Function to handle sending a message
+        async function sendMessage(text) {
+            if (!db || !userId || !text.trim()) return;
+
+            // Display the user's message immediately
+            createMessageBubble(text, true);
+
+            // Path for private user messages
+            const messagesCollectionRef = collection(db, `artifacts/${appId}/users/${userId}/messages`);
+
+            try {
+                // Add the user message to Firestore
+                await addDoc(messagesCollectionRef, {
+                    text: text.trim(),
+                    sender: 'user',
+                    timestamp: serverTimestamp(), // Use server timestamp for ordering
+                    createdAt: Date.now() // Client-side timestamp for local sorting fallback
+                });
+
+                // Clear input
+                inputField.value = '';
+
+                // Simulate AI response (since we don't have the LLM API call implemented here)
+                await addDoc(messagesCollectionRef, {
+                    text: "Thank you for sharing your thoughts. I am processing this with tranquility and will respond soon.",
+                    sender: 'ai',
+                    timestamp: serverTimestamp(),
+                    createdAt: Date.now() + 1
+                });
+
+            } catch (error) {
+                console.error("Error sending message:", error);
+                createMessageBubble("Error: Could not send message.", true);
+            }
+        }
+
+        // --- FIREBASE INITIALIZATION AND AUTHENTICATION ---
+        async function initFirebase() {
+            if (!firebaseConfig) {
+                updateStatus('ERROR: Firebase config missing.', 'text-red-400');
+                console.error("Firebase configuration is not available.");
+                return;
+            }
+
+            try {
+                setLogLevel('Debug');
+                app = initializeApp(firebaseConfig);
+                auth = getAuth(app);
+                db = getFirestore(app);
+
+                // 1. Sign in the user
+                if (initialAuthToken) {
+                    await signInWithCustomToken(auth, initialAuthToken);
+                } else {
+                    await signInAnonymously(auth);
+                }
+
+                // 2. Set up Auth State Listener
+                onAuthStateChanged(auth, (user) => {
+                    if (user) {
+                        userId = user.uid;
+                        isAuthReady = true;
+                        sendButton.disabled = false;
+                        updateStatus(`Status: Connected. User ID: ${userId}`, 'text-white');
+                        
+                        // 3. Start Firestore Listener ONLY after authentication is ready
+                        setupRealtimeListener();
+
+                    } else {
+                        updateStatus('Status: Disconnected. Please refresh.', 'text-red-400');
+                        sendButton.disabled = true;
+                        userId = null;
+                        isAuthReady = false;
+                    }
+                });
+
+            } catch (error) {
+                updateStatus(`Error: Auth Failed. ${error.message}`, 'text-red-400');
+                console.error("Firebase initialization failed:", error);
+            }
+        }
+
+        // --- FIRESTORE REALTIME LISTENER ---
+        function setupRealtimeListener() {
+            if (!db || !userId) return;
+
+            // Query the private message collection for the current user
+            const messagesCollectionRef = collection(db, `artifacts/${appId}/users/${userId}/messages`);
+            const q = query(messagesCollectionRef); // Fetch all messages
+
+            // Start real-time listener (onSnapshot)
+            onSnapshot(q, (snapshot) => {
+                const messages = [];
+                snapshot.forEach(doc => {
+                    messages.push({ id: doc.id, ...doc.data() });
+                });
+
+                // Sort messages locally by timestamp/createdAt, as orderBy is avoided
+                messages.sort((a, b) => (a.createdAt || a.timestamp?.toMillis() || 0) - (b.createdAt || b.timestamp?.toMillis() || 0));
+
+                // Clear container and render new messages
+                // Keep the welcome message if the array is empty, otherwise clear everything
+                if (messages.length > 0) {
+                    messagesContainer.innerHTML = '';
+                    messages.forEach(msg => {
+                        // Ensure text exists and sender is valid
+                        if (msg.text) {
+                            createMessageBubble(msg.text, msg.sender === 'user');
+                        }
+                    });
+                } else {
+                     // Add the initial AI welcome message if no messages exist
+                    messagesContainer.innerHTML = `
+                        <div class="flex justify-start">
+                            <div class="ai-bubble p-3 rounded-xl max-w-[80%] shadow-md">
+                                Welcome to Kashida AI, your serene companion. How may I assist you with tranquil ease today?
+                            </div>
+                        </div>
+                    `;
+                }
+            }, (error) => {
+                console.error("Error listening to messages:", error);
+                updateStatus(`Error listening to data. ${error.message}`, 'text-red-400');
+            });
+        }
+
+        // --- EVENT LISTENERS ---
+        sendButton.addEventListener('click', () => {
+            const text = inputField.value;
+            sendMessage(text);
+        });
+
+        inputField.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                sendMessage(inputField.value);
+            }
+        });
+
+        // Initialize Firebase on window load
+        window.onload = initFirebase;
+
+    </script>
+</body>
+</html>
+
